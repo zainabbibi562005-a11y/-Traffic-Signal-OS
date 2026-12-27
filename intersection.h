@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <functional>
 #include <atomic>
+#include <vector>
 
 using namespace std;
 
@@ -21,12 +22,17 @@ class Intersection {
 
 private:
 
+    struct CarData {
+        int id;
+        chrono::steady_clock::time_point arrivalTime;
+    };
+
     int intersectionID;
 
-    queue<int> northQueue;
-    queue<int> southQueue;
-    queue<int> eastQueue;
-    queue<int> westQueue;
+    queue<CarData> northQueue;
+    queue<CarData> southQueue;
+    queue<CarData> eastQueue;
+    queue<CarData> westQueue;
 
     mutex queueLock;
     mutex signalLock;
@@ -37,14 +43,14 @@ private:
     bool simulationDone = false;
 
     atomic<int> carsPassed{0};
+    atomic<long long> totalWaitingMilliseconds{0};
 
     counting_semaphore<1> crossingPermit{1};
 
-    void processCars(queue<int>& carQueue, string direction, int phase) {
+    void processCars(queue<CarData>& carQueue,
+                     string direction, int phase) {
 
         while (true) {
-
-            int carID = -1;
 
             {
                 unique_lock<mutex> lock(signalLock);
@@ -64,27 +70,42 @@ private:
 
             crossingPermit.acquire();
 
+            CarData car;
+
+            bool carFound = false;
+
             {
                 lock_guard<mutex> lock(queueLock);
 
                 if (!carQueue.empty()) {
-                    carID = carQueue.front();
+                    car = carQueue.front();
                     carQueue.pop();
+                    carFound = true;
                 }
             }
 
-            if (carID != -1) {
+            if (carFound) {
+
+                auto currentTime = chrono::steady_clock::now();
+
+                auto waitingTime =
+                    chrono::duration_cast<chrono::milliseconds>(
+                        currentTime - car.arrivalTime
+                    ).count();
+
+                totalWaitingMilliseconds += waitingTime;
+                carsPassed++;
 
                 {
                     lock_guard<mutex> output(outputLock);
 
-                    cout << "Car " << carID
+                    cout << "Car " << car.id
                          << " passed from " << direction
                          << " at Intersection " << intersectionID
+                         << " | Waiting time: "
+                         << waitingTime << " ms"
                          << endl;
                 }
-
-                carsPassed++;
 
                 this_thread::sleep_for(chrono::milliseconds(300));
             }
@@ -104,10 +125,13 @@ public:
         lock_guard<mutex> lock(queueLock);
 
         for (int i = 1; i <= 3; i++) {
-            northQueue.push(i);
-            southQueue.push(i + 3);
-            eastQueue.push(i + 6);
-            westQueue.push(i + 9);
+
+            auto arrival = chrono::steady_clock::now();
+
+            northQueue.push({i, arrival});
+            southQueue.push({i + 3, arrival});
+            eastQueue.push({i + 6, arrival});
+            westQueue.push({i + 9, arrival});
         }
     }
 
@@ -130,8 +154,9 @@ public:
         cout << "\nIntersection " << intersectionID
              << " Statistics" << endl;
 
-        cout << "Total cars passed: "
-             << carsPassed.load() << endl;
+        int passed = carsPassed.load();
+
+        cout << "Total cars passed: " << passed << endl;
 
         lock_guard<mutex> lock(queueLock);
 
@@ -142,6 +167,16 @@ public:
             westQueue.size();
 
         cout << "Cars remaining: " << remaining << endl;
+
+        double averageWaiting = 0;
+
+        if (passed > 0) {
+            averageWaiting =
+                static_cast<double>(totalWaitingMilliseconds.load()) / passed;
+        }
+
+        cout << "Average waiting time: "
+             << averageWaiting << " ms" << endl;
     }
 
     void run() {
