@@ -12,7 +12,7 @@
 #include <condition_variable>
 #include <functional>
 #include <atomic>
-#include <vector>
+#include <algorithm>
 
 using namespace std;
 
@@ -47,6 +47,20 @@ private:
 
     counting_semaphore<1> crossingPermit{1};
 
+    int getNorthSouthQueueSize() {
+        lock_guard<mutex> lock(queueLock);
+        return northQueue.size() + southQueue.size();
+    }
+
+    int getEastWestQueueSize() {
+        lock_guard<mutex> lock(queueLock);
+        return eastQueue.size() + westQueue.size();
+    }
+
+    int calculateGreenTime(int queueSize) {
+        return 2 + min(queueSize, 6) / 2;
+    }
+
     void processCars(queue<CarData>& carQueue,
                      string direction, int phase) {
 
@@ -71,7 +85,6 @@ private:
             crossingPermit.acquire();
 
             CarData car;
-
             bool carFound = false;
 
             {
@@ -195,6 +208,8 @@ public:
 
         for (int i = 0; i < 2; i++) {
 
+            int nsTime = calculateGreenTime(getNorthSouthQueueSize());
+
             {
                 lock_guard<mutex> lock(signalLock);
                 greenPhase = 0;
@@ -205,10 +220,11 @@ public:
             {
                 lock_guard<mutex> output(outputLock);
                 cout << "\nIntersection " << intersectionID
-                     << ": North-South GREEN, East-West RED\n";
+                     << ": North-South GREEN, East-West RED"
+                     << " | Green time: " << nsTime << " seconds\n";
             }
 
-            this_thread::sleep_for(chrono::seconds(2));
+            this_thread::sleep_for(chrono::seconds(nsTime));
 
             {
                 lock_guard<mutex> lock(signalLock);
@@ -225,6 +241,8 @@ public:
 
             this_thread::sleep_for(chrono::seconds(1));
 
+            int ewTime = calculateGreenTime(getEastWestQueueSize());
+
             {
                 lock_guard<mutex> lock(signalLock);
                 greenPhase = 1;
@@ -235,10 +253,11 @@ public:
             {
                 lock_guard<mutex> output(outputLock);
                 cout << "Intersection " << intersectionID
-                     << ": East-West GREEN, North-South RED\n";
+                     << ": East-West GREEN, North-South RED"
+                     << " | Green time: " << ewTime << " seconds\n";
             }
 
-            this_thread::sleep_for(chrono::seconds(2));
+            this_thread::sleep_for(chrono::seconds(ewTime));
 
             {
                 lock_guard<mutex> lock(signalLock);
