@@ -36,6 +36,7 @@ private:
 
     mutex queueLock;
     mutex signalLock;
+
     condition_variable signalCondition;
 
     int greenPhase = -1;
@@ -83,41 +84,47 @@ private:
 
             crossingPermit.acquire();
 
-            CarData car;
             bool carFound = false;
+            CarData car;
 
             {
-                lock_guard<mutex> lock(queueLock);
+                unique_lock<mutex> signalGuard(signalLock);
 
-                if (!carQueue.empty()) {
-                    car = carQueue.front();
-                    carQueue.pop();
-                    carFound = true;
+                if (greenPhase == phase) {
+
+                    lock_guard<mutex> queueGuard(queueLock);
+
+                    if (!carQueue.empty()) {
+                        car = carQueue.front();
+                        carQueue.pop();
+                        carFound = true;
+                    }
+
+                    if (carFound) {
+                        auto waitingTime =
+                            chrono::duration_cast<chrono::milliseconds>(
+                                chrono::steady_clock::now() - car.arrivalTime
+                            ).count();
+
+                        totalWaitingMilliseconds += waitingTime;
+                        carsPassed++;
+
+                        {
+                            lock_guard<mutex> output(outputLock);
+
+                            cout << "Car " << car.id
+                                 << " passed from " << direction
+                                 << " at Intersection " << intersectionID
+                                 << " | Waiting: " << waitingTime
+                                 << " ms\n";
+                        }
+
+                        // Signal controller waits until crossing is complete.
+                        this_thread::sleep_for(
+                            chrono::milliseconds(300)
+                        );
+                    }
                 }
-            }
-
-            if (carFound) {
-
-                auto currentTime = chrono::steady_clock::now();
-
-                auto waitingTime =
-                    chrono::duration_cast<chrono::milliseconds>(
-                        currentTime - car.arrivalTime
-                    ).count();
-
-                totalWaitingMilliseconds += waitingTime;
-                carsPassed++;
-
-                {
-                    lock_guard<mutex> output(outputLock);
-
-                    cout << "Car " << car.id
-                         << " passed from " << direction
-                         << " at Intersection " << intersectionID
-                         << " | Waiting: " << waitingTime << " ms\n";
-                }
-
-                this_thread::sleep_for(chrono::milliseconds(300));
             }
 
             crossingPermit.release();
@@ -147,34 +154,38 @@ public:
 
     void showQueues() {
 
-        lock_guard<mutex> lock(queueLock);
+        int north, south, east, west;
+
+        {
+            lock_guard<mutex> lock(queueLock);
+
+            north = northQueue.size();
+            south = southQueue.size();
+            east = eastQueue.size();
+            west = westQueue.size();
+        }
+
         lock_guard<mutex> output(outputLock);
 
         cout << "\nIntersection " << intersectionID << endl;
-        cout << "North queue: " << northQueue.size() << endl;
-        cout << "South queue: " << southQueue.size() << endl;
-        cout << "East queue: " << eastQueue.size() << endl;
-        cout << "West queue: " << westQueue.size() << endl;
+        cout << "North queue: " << north << endl;
+        cout << "South queue: " << south << endl;
+        cout << "East queue: " << east << endl;
+        cout << "West queue: " << west << endl;
     }
 
     void showStatistics() {
 
-        lock_guard<mutex> output(outputLock);
-
         int passed = carsPassed.load();
+        int remaining;
 
-        cout << "\nIntersection " << intersectionID
-             << " Statistics\n";
+        {
+            lock_guard<mutex> lock(queueLock);
 
-        cout << "Total cars passed: " << passed << endl;
-
-        lock_guard<mutex> lock(queueLock);
-
-        int remaining =
-            northQueue.size() + southQueue.size() +
-            eastQueue.size() + westQueue.size();
-
-        cout << "Cars remaining: " << remaining << endl;
+            remaining =
+                northQueue.size() + southQueue.size() +
+                eastQueue.size() + westQueue.size();
+        }
 
         double averageWaiting = 0;
 
@@ -183,6 +194,13 @@ public:
                 static_cast<double>(totalWaitingMilliseconds.load()) / passed;
         }
 
+        lock_guard<mutex> output(outputLock);
+
+        cout << "\nIntersection " << intersectionID
+             << " Statistics\n";
+
+        cout << "Total cars passed: " << passed << endl;
+        cout << "Cars remaining: " << remaining << endl;
         cout << "Average waiting time: "
              << averageWaiting << " ms\n";
     }
@@ -197,7 +215,6 @@ public:
                  << startDelay << " seconds\n";
         }
 
-        // Stagger the starting time of each intersection
         this_thread::sleep_for(chrono::seconds(startDelay));
 
         thread northWorker(&Intersection::processCars, this,
@@ -214,7 +231,9 @@ public:
 
         for (int i = 0; i < 2; i++) {
 
-            int nsTime = calculateGreenTime(getNorthSouthQueueSize());
+            int nsTime = calculateGreenTime(
+                getNorthSouthQueueSize()
+            );
 
             {
                 lock_guard<mutex> lock(signalLock);
@@ -225,6 +244,7 @@ public:
 
             {
                 lock_guard<mutex> output(outputLock);
+
                 cout << "\nIntersection " << intersectionID
                      << ": North-South GREEN, East-West RED"
                      << " | Duration: " << nsTime << " seconds\n";
@@ -241,13 +261,16 @@ public:
 
             {
                 lock_guard<mutex> output(outputLock);
+
                 cout << "Intersection " << intersectionID
                      << ": North-South YELLOW\n";
             }
 
             this_thread::sleep_for(chrono::seconds(1));
 
-            int ewTime = calculateGreenTime(getEastWestQueueSize());
+            int ewTime = calculateGreenTime(
+                getEastWestQueueSize()
+            );
 
             {
                 lock_guard<mutex> lock(signalLock);
@@ -258,6 +281,7 @@ public:
 
             {
                 lock_guard<mutex> output(outputLock);
+
                 cout << "Intersection " << intersectionID
                      << ": East-West GREEN, North-South RED"
                      << " | Duration: " << ewTime << " seconds\n";
@@ -274,6 +298,7 @@ public:
 
             {
                 lock_guard<mutex> output(outputLock);
+
                 cout << "Intersection " << intersectionID
                      << ": East-West YELLOW\n";
             }
