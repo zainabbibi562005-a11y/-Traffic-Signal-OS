@@ -11,6 +11,7 @@
 #include <semaphore>
 #include <condition_variable>
 #include <functional>
+#include <atomic>
 
 using namespace std;
 
@@ -35,9 +36,10 @@ private:
     int greenPhase = -1;
     bool simulationDone = false;
 
+    atomic<int> carsPassed{0};
+
     counting_semaphore<1> crossingPermit{1};
 
-    // Process cars from one direction
     void processCars(queue<int>& carQueue, string direction, int phase) {
 
         while (true) {
@@ -82,6 +84,8 @@ private:
                          << endl;
                 }
 
+                carsPassed++;
+
                 this_thread::sleep_for(chrono::milliseconds(300));
             }
 
@@ -91,12 +95,10 @@ private:
 
 public:
 
-    // Constructor
     Intersection(int id) {
         intersectionID = id;
     }
 
-    // Add cars to queues
     void addCars() {
 
         lock_guard<mutex> lock(queueLock);
@@ -109,7 +111,6 @@ public:
         }
     }
 
-    // Display queue sizes
     void showQueues() {
 
         lock_guard<mutex> lock(queueLock);
@@ -122,7 +123,27 @@ public:
         cout << "West queue: " << westQueue.size() << endl;
     }
 
-    // Run traffic signal
+    void showStatistics() {
+
+        lock_guard<mutex> output(outputLock);
+
+        cout << "\nIntersection " << intersectionID
+             << " Statistics" << endl;
+
+        cout << "Total cars passed: "
+             << carsPassed.load() << endl;
+
+        lock_guard<mutex> lock(queueLock);
+
+        int remaining =
+            northQueue.size() +
+            southQueue.size() +
+            eastQueue.size() +
+            westQueue.size();
+
+        cout << "Cars remaining: " << remaining << endl;
+    }
+
     void run() {
 
         thread northWorker(&Intersection::processCars, this,
@@ -139,7 +160,6 @@ public:
 
         for (int i = 0; i < 2; i++) {
 
-            // North-South GREEN
             {
                 lock_guard<mutex> lock(signalLock);
                 greenPhase = 0;
@@ -155,7 +175,6 @@ public:
 
             this_thread::sleep_for(chrono::seconds(2));
 
-            // North-South YELLOW
             {
                 lock_guard<mutex> lock(signalLock);
                 greenPhase = -1;
@@ -171,7 +190,6 @@ public:
 
             this_thread::sleep_for(chrono::seconds(1));
 
-            // East-West GREEN
             {
                 lock_guard<mutex> lock(signalLock);
                 greenPhase = 1;
@@ -187,7 +205,6 @@ public:
 
             this_thread::sleep_for(chrono::seconds(2));
 
-            // East-West YELLOW
             {
                 lock_guard<mutex> lock(signalLock);
                 greenPhase = -1;
@@ -204,7 +221,6 @@ public:
             this_thread::sleep_for(chrono::seconds(1));
         }
 
-        // Stop worker threads
         {
             lock_guard<mutex> lock(signalLock);
             simulationDone = true;
