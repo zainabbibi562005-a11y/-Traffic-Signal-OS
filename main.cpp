@@ -5,30 +5,27 @@
 
 using namespace std;
 
-int main() {
+void runSimulation(bool synchronizedMode) {
 
-    cout << "====================================\n";
-    cout << " FOUR INTERSECTION TRAFFIC SIMULATION\n";
-    cout << "====================================\n";
+    if (synchronizedMode) {
+        cout << "\n====================================\n";
+        cout << "     SYNCHRONIZED SIMULATION\n";
+        cout << "====================================\n";
+    } else {
+        cout << "\n====================================\n";
+        cout << "   UNSYNCHRONIZED SIMULATION\n";
+        cout << "====================================\n";
+    }
 
-    Intersection i1(1);
-    Intersection i2(2);
-    Intersection i3(3);
-    Intersection i4(4);
+    Intersection i1(1, synchronizedMode);
+    Intersection i2(2, synchronizedMode);
+    Intersection i3(3, synchronizedMode);
+    Intersection i4(4, synchronizedMode);
 
     i1.addCars();
     i2.addCars();
     i3.addCars();
     i4.addCars();
-
-    cout << "\nINITIAL VEHICLE QUEUES\n";
-
-    i1.showQueues();
-    i2.showQueues();
-    i3.showQueues();
-    i4.showQueues();
-
-    cout << "\nSTARTING GREEN WAVE COORDINATION\n";
 
     thread t1(&Intersection::run, &i1, 0);
     thread t2(&Intersection::run, &i2, 1);
@@ -40,14 +37,27 @@ int main() {
     t3.join();
     t4.join();
 
-    cout << "\n========== FINAL STATISTICS ==========\n";
+    cout << "\n========== SIMULATION STATISTICS ==========\n";
 
     i1.showStatistics();
     i2.showStatistics();
     i3.showStatistics();
     i4.showStatistics();
+}
 
-    cout << "\nSIMULATION COMPLETED\n";
+int main() {
+
+    cout << "====================================\n";
+    cout << " FOUR INTERSECTION TRAFFIC SIMULATION\n";
+    cout << "====================================\n";
+
+    runSimulation(true);
+
+    runSimulation(false);
+
+    cout << "\n====================================\n";
+    cout << "       BOTH TESTS COMPLETED\n";
+    cout << "====================================\n";
 
     return 0;
 }
