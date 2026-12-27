@@ -36,7 +36,6 @@ private:
 
     mutex queueLock;
     mutex signalLock;
-
     condition_variable signalCondition;
 
     int greenPhase = -1;
@@ -115,9 +114,7 @@ private:
                     cout << "Car " << car.id
                          << " passed from " << direction
                          << " at Intersection " << intersectionID
-                         << " | Waiting time: "
-                         << waitingTime << " ms"
-                         << endl;
+                         << " | Waiting: " << waitingTime << " ms\n";
                 }
 
                 this_thread::sleep_for(chrono::milliseconds(300));
@@ -164,20 +161,18 @@ public:
 
         lock_guard<mutex> output(outputLock);
 
-        cout << "\nIntersection " << intersectionID
-             << " Statistics" << endl;
-
         int passed = carsPassed.load();
+
+        cout << "\nIntersection " << intersectionID
+             << " Statistics\n";
 
         cout << "Total cars passed: " << passed << endl;
 
         lock_guard<mutex> lock(queueLock);
 
         int remaining =
-            northQueue.size() +
-            southQueue.size() +
-            eastQueue.size() +
-            westQueue.size();
+            northQueue.size() + southQueue.size() +
+            eastQueue.size() + westQueue.size();
 
         cout << "Cars remaining: " << remaining << endl;
 
@@ -189,10 +184,21 @@ public:
         }
 
         cout << "Average waiting time: "
-             << averageWaiting << " ms" << endl;
+             << averageWaiting << " ms\n";
     }
 
-    void run() {
+    void run(int startDelay) {
+
+        {
+            lock_guard<mutex> output(outputLock);
+
+            cout << "\nIntersection " << intersectionID
+                 << " | Green Wave offset: "
+                 << startDelay << " seconds\n";
+        }
+
+        // Stagger the starting time of each intersection
+        this_thread::sleep_for(chrono::seconds(startDelay));
 
         thread northWorker(&Intersection::processCars, this,
                            ref(northQueue), "North", 0);
@@ -221,7 +227,7 @@ public:
                 lock_guard<mutex> output(outputLock);
                 cout << "\nIntersection " << intersectionID
                      << ": North-South GREEN, East-West RED"
-                     << " | Green time: " << nsTime << " seconds\n";
+                     << " | Duration: " << nsTime << " seconds\n";
             }
 
             this_thread::sleep_for(chrono::seconds(nsTime));
@@ -254,7 +260,7 @@ public:
                 lock_guard<mutex> output(outputLock);
                 cout << "Intersection " << intersectionID
                      << ": East-West GREEN, North-South RED"
-                     << " | Green time: " << ewTime << " seconds\n";
+                     << " | Duration: " << ewTime << " seconds\n";
             }
 
             this_thread::sleep_for(chrono::seconds(ewTime));
